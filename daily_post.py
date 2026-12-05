@@ -172,8 +172,14 @@ def now_tehran() -> dt.datetime:
     return dt.datetime.now(TZ)
 
 
-def today_id() -> str:
-    return now_tehran().strftime("%Y-%m-%d")
+def current_slot() -> str:
+    """Return the scheduled publication slot for Tehran local time."""
+    return "morning" if now_tehran().hour < 14 else "evening"
+
+
+def today_id(slot: str | None = None) -> str:
+    """Use a separate, stable ID for each daily publication slot."""
+    return f"{now_tehran():%Y-%m-%d}-{slot or current_slot()}"
 
 
 def clip(value: Any, limit: int) -> str:
@@ -250,8 +256,49 @@ def load_state() -> dict[str, Any]:
     if not isinstance(data["publications"], dict):
         raise RuntimeError("State field 'publications' must be an object.")
 
-    # Normalize legacy state entries without discarding their history.
-    data["version"] = 3
+    # Migrate the former one-publication-per-day IDs to the morning slot.
+    # This prevents a previously completed daily post from being sent again.
+    publications = data["publications"]
+    for old_id, value in list(publications.items()):
+        if not isinstance(old_id, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", old_id):
+            continue
+        new_id = f"{old_id}-morning"
+        if not isinstance(value, dict):
+            raise RuntimeError(f"Legacy publication {old_id} is not an object.")
+        if new_id not in publications:
+            value["publication_id"] = new_id
+            publications[new_id] = value
+        else:
+            existing = publications[new_id]
+            if not isinstance(existing, dict):
+                raise RuntimeError(f"Migrated publication {new_id} is not an object.")
+            # Preserve the record with the most delivery history.
+            old_steps = value.get("steps", {})
+            new_steps = existing.get("steps", {})
+            if isinstance(old_steps, dict) and isinstance(new_steps, dict):
+                for step_name, step_record in old_steps.items():
+                    new_steps.setdefault(step_name, step_record)
+                existing["steps"] = new_steps
+            if value.get("status") == "complete":
+                existing["status"] = "complete"
+        del publications[old_id]
+
+    # Validate publication records before using them. Do not silently reset
+    # malformed records because that can cause duplicate Telegram messages.
+    for key, value in publications.items():
+        if not isinstance(key, str) or not isinstance(value, dict):
+            raise RuntimeError("Every publication must be an object keyed by its ID.")
+        steps = value.setdefault("steps", {})
+        if not isinstance(steps, dict):
+            raise RuntimeError(f"Publication {key}: steps must be an object.")
+        for step_name, step_value in steps.items():
+            if not isinstance(step_name, str) or not isinstance(step_value, dict):
+                raise RuntimeError(f"Publication {key}: invalid step record.")
+            status = step_value.get("status")
+            if status not in {"sent", "skipped", "failed", "uncertain", "pending"}:
+                raise RuntimeError(f"Publication {key}: invalid status for step {step_name}.")
+
+    data["version"] = 4
     return data
 
 
@@ -321,7 +368,7 @@ def mark_step(
     if details:
         record.update(details)
     publication.setdefault("steps", {})[name] = record
-    publication["status"] = "in_progress"
+    publication["status"] = "uncertain" if status == "uncertain" else "in_progress"
     persist_state(state)
 
 
@@ -1139,6 +1186,10 @@ def python_sample(markdown_text: str) -> str | None:
 # Telegram
 # ---------------------------------------------------------------------------
 
+class UncertainDelivery(RuntimeError):
+    """Telegram may have accepted a message, but no reliable response arrived."""
+
+
 def telegram(
     method: str,
     data: dict[str, Any] | None = None,
@@ -1156,9 +1207,9 @@ def telegram(
             timeout=(20, 300),
         )
     except requests.RequestException as exc:
-        raise RuntimeError(
+        raise UncertainDelivery(
             f"Telegram {method} request failed: {type(exc).__name__}. "
-            "Delivery may be uncertain; check the channel before retrying."
+            "Delivery is uncertain. Check the channel and reconcile state before retrying."
         ) from exc
 
     try:
@@ -1168,9 +1219,13 @@ def telegram(
 
     if not response.ok or not payload.get("ok"):
         description = payload.get("description") or response.text[:300]
+        if response.status_code >= 500:
+            raise UncertainDelivery(
+                f"Telegram {method} returned HTTP {response.status_code}. "
+                "Delivery may be uncertain; reconcile before retrying."
+            )
         raise RuntimeError(
-            f"Telegram {method} failed: "
-            f"HTTP {response.status_code}: {description}"
+            f"Telegram {method} failed: HTTP {response.status_code}: {description}"
         )
 
     return payload
@@ -1306,6 +1361,17 @@ def run_publication(
     if sample and not sample_path.exists():
         sample_path.write_text(sample, encoding="utf-8")
 
+    uncertain_steps = [
+        name for name, record in publication.get("steps", {}).items()
+        if isinstance(record, dict) and record.get("status") == "uncertain"
+    ]
+    if uncertain_steps:
+        raise RuntimeError(
+            "Publication is blocked because Telegram delivery is uncertain for: "
+            + ", ".join(uncertain_steps)
+            + ". Check the Telegram channel, then manually reconcile state/posted.json."
+        )
+
     # Main post: only fetch a photo if this step is still pending.
     if not step_done(publication, "main_post"):
         photo = pexels_photo(post.get("image_query") or "technology workspace")
@@ -1328,6 +1394,9 @@ def run_publication(
                 response = telegram_send_message(caption)
 
             mark_sent(state, publication, "main_post", response)
+        except UncertainDelivery as exc:
+            mark_step(state, publication, "main_post", "uncertain", {"error": str(exc)[:500]})
+            raise
         except Exception:
             mark_step(state, publication, "main_post", "failed")
             raise
@@ -1375,9 +1444,12 @@ def run_publication(
                     "skipped",
                     {"required": False, "reason": "No suitable video found."},
                 )
-        except Exception:
-            mark_step(state, publication, "video", "failed")
+        except UncertainDelivery as exc:
+            mark_step(state, publication, "video", "uncertain", {"error": str(exc)[:500], "required": False})
             raise
+        except Exception as exc:
+            log.warning("Optional video step failed; continuing: %s", type(exc).__name__)
+            mark_step(state, publication, "video", "skipped", {"required": False, "reason": str(exc)[:300]})
 
     # PDF or Markdown fallback. Do not regenerate or resend if already sent.
     if not step_done(publication, "document"):
@@ -1415,6 +1487,9 @@ def run_publication(
             mark_sent(state, publication, "document", response)
             publication["document_format"] = document_format
             persist_state(state)
+        except UncertainDelivery as exc:
+            mark_step(state, publication, "document", "uncertain", {"error": str(exc)[:500]})
+            raise
         except Exception:
             mark_step(state, publication, "document", "failed")
             raise
@@ -1442,9 +1517,12 @@ def run_publication(
                     "skipped",
                     {"required": False, "reason": "No Python sample found."},
                 )
-        except Exception:
-            mark_step(state, publication, "sample", "failed")
+        except UncertainDelivery as exc:
+            mark_step(state, publication, "sample", "uncertain", {"error": str(exc)[:500], "required": False})
             raise
+        except Exception as exc:
+            log.warning("Optional Python sample failed; continuing: %s", type(exc).__name__)
+            mark_step(state, publication, "sample", "skipped", {"required": False, "reason": str(exc)[:300]})
 
     # Prompts and photo attribution.
     if not step_done(publication, "prompts"):
@@ -1464,6 +1542,9 @@ def run_publication(
                 build_prompts_message(post.get("prompts", []), credit)
             )
             mark_sent(state, publication, "prompts", response)
+        except UncertainDelivery as exc:
+            mark_step(state, publication, "prompts", "uncertain", {"error": str(exc)[:500]})
+            raise
         except Exception:
             mark_step(state, publication, "prompts", "failed")
             raise
@@ -1490,13 +1571,10 @@ def main() -> int:
 
     state = load_state()
 
-    # Resume the oldest incomplete publication before starting today's item.
-    pending_ids = sorted(
-        key
-        for key, value in state.get("publications", {}).items()
-        if isinstance(value, dict) and value.get("status") != "complete"
-    )
-    publication_id = pending_ids[0] if pending_ids else today_id()
+    # Resume only this scheduled slot. An unfinished morning publication must
+    # not block the evening slot, or vice versa.
+    slot = current_slot()
+    publication_id = today_id(slot)
     publication = get_publication(state, publication_id)
     persist_state(state)
 
@@ -1506,6 +1584,17 @@ def main() -> int:
             publication_id,
         )
         return 0
+
+    uncertain_steps = [
+        name for name, record in publication.get("steps", {}).items()
+        if isinstance(record, dict) and record.get("status") == "uncertain"
+    ]
+    if uncertain_steps:
+        raise RuntimeError(
+            "Automatic run stopped. Telegram delivery is uncertain for: "
+            + ", ".join(uncertain_steps)
+            + ". Check the channel and manually reconcile state/posted.json before retrying."
+        )
 
     # Reuse saved source/content on resume. Never select a new story for the
     # same publication ID after a partial publication.
