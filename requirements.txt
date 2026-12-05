@@ -1,0 +1,4 @@
+
+requests>=2.32,<3
+Markdown>=3.6,<4
+WeasyPrint>=62,<70
