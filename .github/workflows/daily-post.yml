@@ -30,7 +30,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
 
       - name: Install system dependencies
         run: |
@@ -41,6 +40,7 @@ jobs:
             libharfbuzz-subset0 \
             fonts-noto-core \
             fonts-dejavu-core
+
           sudo apt-get install -y fonts-vazirmatn || true
 
       - name: Install Python dependencies
@@ -57,17 +57,24 @@ jobs:
         run: |
           python - <<'PY'
           import os
+
           required = [
               "GEMINI_API_KEY",
               "PEXELS_API_KEY",
               "TELEGRAM_BOT_TOKEN",
               "TELEGRAM_CHAT_ID",
           ]
-          missing = [key for key in required if not os.getenv(key)]
+
+          missing = [
+              key for key in required
+              if not os.getenv(key)
+          ]
+
           if missing:
               raise SystemExit(
                   "Missing GitHub Secrets: " + ", ".join(missing)
               )
+
           print("Configuration validation passed.")
           PY
 
@@ -83,14 +90,18 @@ jobs:
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
 
           POST_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+
         run: |
           python -u daily_post.py
 
-      - name: Persist publication history
-        if: success()
-        env:
-          BRANCH_NAME: ${{ github.ref_name }}
+      - name: Save publication state
+        if: always()
         run: |
+          if [ ! -f state/posted.json ]; then
+            echo "No publication state file found."
+            exit 0
+          fi
+
           git config user.name "daily-post-bot"
           git config user.email "daily-post-bot@users.noreply.github.com"
 
@@ -101,9 +112,11 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: update publication history"
+          git commit -m "chore: update publication state"
 
-          git fetch origin "$BRANCH_NAME"
-          git rebase "origin/$BRANCH_NAME"
+          BRANCH="${GITHUB_REF_NAME}"
 
-          git push origin "HEAD:$BRANCH_NAME"
+          git fetch origin "$BRANCH"
+          git rebase "origin/$BRANCH"
+
+          git push origin "HEAD:$BRANCH"
