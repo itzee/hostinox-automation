@@ -1,0 +1,32 @@
+name: HostinoX daily
+on:
+  schedule:
+    - cron: "47 15 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: hostinox
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python bot.py
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHANNEL_ID: "@HostinoX"
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_URL: ${{ vars.LLM_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+      - name: Save state
+        if: always()
+        run: |
+          [ -f state.json ] || exit 0
+          git config user.name "hostinox-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || (git commit -m "update state" && git push)
