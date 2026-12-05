@@ -18,7 +18,7 @@ jobs:
       - run: python bot.py
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHANNEL_ID: "@HostinoX"
+          CHANNEL_ID: "@agentinism"
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_URL: ${{ vars.LLM_URL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
