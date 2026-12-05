@@ -1,57 +1,109 @@
-name: Daily Telegram post
+
+name: Daily Telegram Post
 
 on:
   schedule:
-    # 17:00 UTC = 20:30 Tehran (UTC+3:30, no DST). The script then waits until POST_TIME.
-    - cron: "0 17 * * *"
-  workflow_dispatch: {}   # manual run: posts immediately
+    # 17:30 UTC = 21:00 Tehran
+    - cron: "30 17 * * *"
+
+  workflow_dispatch:
 
 permissions:
-  contents: write         # needed to commit state/posted.json
+  contents: write
 
 concurrency:
-  group: daily-post
+  group: daily-telegram-post
   cancel-in-progress: false
 
 jobs:
   post:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
-      - name: System packages (PDF engine + Persian fonts)
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-noto-core fonts-dejavu-core
+          sudo apt-get install -y \
+            libpango-1.0-0 \
+            libpangoft2-1.0-0 \
+            libharfbuzz-subset0 \
+            fonts-noto-core \
+            fonts-dejavu-core
           sudo apt-get install -y fonts-vazirmatn || true
 
-      - name: Python packages
-        run: pip install requests markdown weasyprint
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install requests markdown weasyprint
 
-      - name: Build and post
+      - name: Validate configuration
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          required = [
+              "GEMINI_API_KEY",
+              "PEXELS_API_KEY",
+              "TELEGRAM_BOT_TOKEN",
+              "TELEGRAM_CHAT_ID",
+          ]
+          missing = [key for key in required if not os.getenv(key)]
+          if missing:
+              raise SystemExit(
+                  "Missing GitHub Secrets: " + ", ".join(missing)
+              )
+          print("Configuration validation passed.")
+          PY
+
+      - name: Build and publish
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
           CHANNEL_TOPIC: ${{ vars.CHANNEL_TOPIC }}
           CHANNEL_TONE: ${{ vars.CHANNEL_TONE }}
-          POST_TIME: ${{ vars.POST_TIME }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
-          POST_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
-        run: python daily_post.py
 
-      - name: Save posted-URL history
+          POST_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
         run: |
-          if [ -n "$(git status --porcelain state)" ]; then
-            git config user.name "daily-post-bot"
-            git config user.email "daily-post-bot@users.noreply.github.com"
-            git add state
-            git commit -m "update posted history"
-            git push
+          python -u daily_post.py
+
+      - name: Persist publication history
+        if: success()
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          git config user.name "daily-post-bot"
+          git config user.email "daily-post-bot@users.noreply.github.com"
+
+          git add state/posted.json
+
+          if git diff --cached --quiet; then
+            echo "No state changes to commit."
+            exit 0
           fi
+
+          git commit -m "chore: update publication history"
+
+          git fetch origin "$BRANCH_NAME"
+          git rebase "origin/$BRANCH_NAME"
+
+          git push origin "HEAD:$BRANCH_NAME"
