@@ -22,17 +22,19 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      # 1. Get repository files
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 2. Configure Python
+      # 2. Setup Python
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       # 3. Install PDF and Persian font dependencies
       - name: Install system dependencies
@@ -40,18 +42,28 @@ jobs:
           sudo apt-get update
 
           sudo apt-get install -y \
+            fontconfig \
+            libffi8 \
+            libglib2.0-0 \
             libpango-1.0-0 \
             libpangoft2-1.0-0 \
+            libpangocairo-1.0-0 \
             libharfbuzz-subset0 \
+            libgdk-pixbuf-2.0-0 \
+            shared-mime-info \
             fonts-noto-core \
+            fonts-noto-extra \
             fonts-dejavu-core
 
           sudo apt-get install -y fonts-vazirmatn || true
 
-      # 4. Install Python packages
+          fc-cache -f -v
+
+      # 4. Install Python dependencies
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
+
           python -m pip install \
             requests \
             markdown \
@@ -65,6 +77,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
+          set -euo pipefail
+
           python - <<'PY'
           import os
           import sys
@@ -78,7 +92,7 @@ jobs:
 
           missing = [
               key for key in required
-              if not os.getenv(key)
+              if not os.getenv(key, "").strip()
           ]
 
           if missing:
@@ -94,6 +108,9 @@ jobs:
       # 6. Generate content and publish
       - name: Build and publish
         env:
+          PYTHONUNBUFFERED: "1"
+          PYTHONUTF8: "1"
+
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -103,38 +120,80 @@ jobs:
           CHANNEL_TONE: ${{ vars.CHANNEL_TONE }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
 
-          # Manual execution: immediate run
-          # Scheduled execution: normal daily schedule
+          # Manual execution: publish immediately
+          # Scheduled execution: normal daily run
           POST_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
 
         run: |
+          set -euo pipefail
+
           python -u daily_post.py
 
-      # 7. Save publication state, even if publishing fails
+      # 7. Validate and save publication state
       - name: Save publication state
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f state/posted.json ]; then
+          set -euo pipefail
+
+          STATE_FILE="state/posted.json"
+
+          if [ ! -f "$STATE_FILE" ]; then
             echo "No publication state file found."
             exit 0
           fi
 
-          git config user.name "daily-post-bot"
-          git config user.email "daily-post-bot@users.noreply.github.com"
+          # Validate JSON before committing
+          python - <<'PY'
+          import json
+          from pathlib import Path
 
-          git add state/posted.json
+          path = Path("state/posted.json")
+
+          try:
+              with path.open("r", encoding="utf-8") as file:
+                  data = json.load(file)
+
+              if not isinstance(data, (dict, list)):
+                  raise ValueError(
+                      "Publication state must be a JSON object or array."
+                  )
+
+              print("Publication state JSON is valid.")
+
+          except Exception as exc:
+              print(f"ERROR: Invalid publication state: {exc}")
+              raise SystemExit(1)
+          PY
+
+          # Configure Git identity
+          git config user.name "daily-post-bot"
+          git config user.email \
+            "daily-post-bot@users.noreply.github.com"
+
+          # Stage only publication state
+          git add "$STATE_FILE"
 
           if git diff --cached --quiet; then
             echo "No state changes to commit."
             exit 0
           fi
 
+          # Check staged changes
+          git diff --cached --check
+
+          # Commit publication state
           git commit -m "chore: update publication state"
 
+          # Synchronize with remote branch
           BRANCH="${GITHUB_REF_NAME}"
 
           git fetch origin "$BRANCH"
+
           git rebase "origin/$BRANCH"
+
+          # Push updated state
           git push origin "HEAD:$BRANCH"
+
+          echo "Publication state saved successfully."
