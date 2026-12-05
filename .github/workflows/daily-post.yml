@@ -27,9 +27,11 @@ jobs:
     steps:
       # 1. Checkout repository
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: true
 
       # 2. Setup Python
       - name: Setup Python
@@ -41,6 +43,7 @@ jobs:
 
       # 3. Install system dependencies
       - name: Install system dependencies
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -62,10 +65,11 @@ jobs:
 
           sudo apt-get install -y fonts-vazirmatn || true
 
-          fc-cache -f
+          sudo fc-cache -f -v
 
       # 4. Install Python dependencies
       - name: Install Python dependencies
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -74,6 +78,7 @@ jobs:
 
       # 5. Validate required GitHub Secrets
       - name: Validate configuration
+        shell: bash
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
@@ -110,6 +115,8 @@ jobs:
 
       # 6. Generate content and publish
       - name: Build and publish
+        id: publish
+        shell: bash
         env:
           PYTHONUNBUFFERED: "1"
           PYTHONUTF8: "1"
@@ -123,18 +130,22 @@ jobs:
           CHANNEL_TONE: ${{ vars.CHANNEL_TONE }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
 
-          # Manual run flag.
-          # Current Python script logs this flag but does not bypass duplicate checks.
           POST_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
 
         run: |
           set -euo pipefail
 
+          echo "Starting Telegram publishing pipeline..."
+          echo "Event: $GITHUB_EVENT_NAME"
+          echo "Branch: $GITHUB_REF_NAME"
+          echo "Manual run: $POST_NOW"
+
           python -u daily_post.py
 
-      # 7. Save publication state
+      # 7. Validate and save publication state
       - name: Save publication state
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -173,7 +184,7 @@ jobs:
           git config user.email "daily-post-bot@users.noreply.github.com"
 
           # Stage only publication state
-          git add "$STATE_FILE"
+          git add -- "$STATE_FILE"
 
           if git diff --cached --quiet; then
             echo "No state changes to commit."
@@ -189,6 +200,7 @@ jobs:
           BRANCH="${GITHUB_REF_NAME}"
 
           git fetch origin "$BRANCH"
+
           git rebase "origin/$BRANCH"
 
           # Push updated state
