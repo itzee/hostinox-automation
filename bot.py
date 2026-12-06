@@ -97,8 +97,8 @@ def og(page, prop):
     return ""
 
 
-def collect(seen):
-    since = datetime.now(timezone.utc) - timedelta(hours=30)
+def collect(seen, hours=30):
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
     per_feed = []
     for url in FEEDS:
         try:
@@ -341,9 +341,11 @@ def save_state(state):
 
 
 def morning(state):
-    items = collect(set(state["seen"]))
-    if not items:
-        sys.exit("خبر تازه‌ای پیدا نشد")
+    items = collect(set(state["seen"])) or collect(set(state["seen"]), hours=72)
+    if not items:  # خبر تازه نیست؛ این خطا نیست، فقط این نوبت رد می‌شود
+        print("خبر تازه‌ای پیدا نشد؛ این نوبت رد شد")
+        yield
+        return
     result = ask_news(items)
     yield  # آماده‌سازی تمام شد
     used = set()
