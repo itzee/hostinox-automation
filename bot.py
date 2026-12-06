@@ -106,15 +106,23 @@ def collect(seen):
 
 
 def chat(system, user):
-    res = http(
-        env("LLM_URL"),
-        {"model": env("LLM_MODEL"), "max_tokens": 8000, "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user}]},
-        {"Authorization": "Bearer " + env("LLM_API_KEY")},
-    )
-    text = json.loads(res)["choices"][0]["message"]["content"]
-    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    last = None
+    for attempt in range(3):
+        try:
+            res = http(
+                env("LLM_URL"),
+                {"model": env("LLM_MODEL"), "max_tokens": 4000, "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user}]},
+                {"Authorization": "Bearer " + env("LLM_API_KEY")},
+            )
+            text = json.loads(res)["choices"][0]["message"]["content"]
+            return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+        except Exception as e:
+            last = e
+            print(f"تلاش {attempt + 1} برای مدل ناموفق بود: {e}")
+            time.sleep(20)
+    sys.exit(f"مدل پاسخ نداد: {last}")
 
 
 def ask_news(items):
