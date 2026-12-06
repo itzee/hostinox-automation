@@ -395,7 +395,7 @@ def main():
     now = datetime.now(TEHRAN)
     scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
     if scheduled:
-        name = "morning" if os.environ.get("SCHEDULE", "").startswith("47 6 ") else "evening"
+        name = "morning" if now.hour < 15 else "evening"  # قبل از ۱۵ تهران = نوبت صبح
     else:
         name = os.environ.get("SLOT") or "morning"
     hour, minute = (11, 0) if name == "morning" else (19, 20)
