@@ -141,11 +141,15 @@ def ask_lesson(done):
         "Be accurate; never include destructive commands, secrets or attacks on other systems. "
         "Reply in exactly this layout, keeping the marker lines:\n"
         "===TITLE===\nPersian title\n===INTRO===\n3-5 sentence Persian introduction\n"
-        "===BODY===\nfull step by step Persian lesson; start section headings with '## '; no code fences\n"
+        "===IMAGE===\nshort ENGLISH description of a cover illustration, no text, logos or real people\n"
+        "===BODY===\nfull detailed Persian lesson with context. Use '## ' headings for: why it matters, prerequisites, "
+        "each numbered step (explain what each command does and the expected result), common errors, summary. "
+        "Start list items with '- ', useful tips with '! ' and warnings with '!! '. Put shell commands on their own "
+        "line starting with '$ '. No code fences, no tables\n"
         "===EXT===\none of: py sh js yml json conf sql txt\n===CODE===\ncomplete commented sample file\n===END==="
     )
     text = chat(system, "Previous topics: " + json.dumps(done[-60:], ensure_ascii=False))
-    parts = dict(re.findall(r"===(TITLE|INTRO|BODY|EXT|CODE)===[ \t]*\n(.*?)(?=\n===[A-Z]+===|\Z)", text, re.S))
+    parts = dict(re.findall(r"===(TITLE|INTRO|IMAGE|BODY|EXT|CODE)===[ \t]*\n(.*?)(?=\n===[A-Z]+===|\Z)", text, re.S))
     lesson = {k.lower(): v.strip() for k, v in parts.items()}
     if not all(lesson.get(k) for k in ("title", "intro", "body")):
         sys.exit("پاسخ مدل برای آموزش ناقص بود")
@@ -198,28 +202,75 @@ def illustrate(prompt):
     return base64.b64decode(json.loads(res)["result"]["image"])
 
 
-def lesson_html(lesson):
-    body = ""
+CSS = """
+@page{size:A4;margin:14mm 13mm}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;font-family:Vazirmatn,'Noto Sans Arabic','Noto Naskh Arabic','DejaVu Sans',sans-serif;color:#1e293b;font-size:11.5pt;line-height:1.9}
+.cover{background:linear-gradient(135deg,#0f172a,#1d4ed8);color:#fff;border-radius:18px;overflow:hidden;margin-bottom:18px}
+.cover img{display:block;width:100%;height:82mm;object-fit:cover}
+.cover div{padding:16px 24px}
+.brand{font-size:10pt;color:#93c5fd}
+h1{font-size:22pt;line-height:1.6;margin:4px 0}
+.intro{background:#eff6ff;border-radius:12px;padding:6px 18px}
+.map{margin:16px 0;border:1px solid #dbeafe;border-radius:12px;padding:10px 16px;break-inside:avoid}
+.map span{display:inline-block;background:#1d4ed8;color:#fff;border-radius:50%;width:22px;height:22px;line-height:22px;text-align:center;margin-left:8px;font-size:9pt}
+h2{font-size:14.5pt;color:#1d4ed8;border-right:5px solid #38bdf8;padding-right:10px;margin:22px 0 8px;break-after:avoid}
+p{margin:6px 0}
+.item{padding-right:18px;position:relative}
+.item:before{content:'●';position:absolute;right:0;color:#38bdf8;font-size:8pt}
+.tip,.warn{border-radius:10px;padding:8px 14px;margin:10px 0;break-inside:avoid}
+.tip{background:#ecfdf5;border:1px solid #6ee7b7}
+.warn{background:#fff7ed;border:1px solid #fdba74}
+pre{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px 14px;font:9.5pt/1.6 'DejaVu Sans Mono',monospace}
+footer{margin-top:24px;border-top:2px solid #dbeafe;padding-top:8px;font-size:9pt;color:#64748b}
+"""
+
+
+def lesson_html(lesson, cover=b""):
+    body, commands, heads = "", [], []
+
+    def flush():
+        nonlocal body
+        if commands:
+            body += "<pre>" + html.escape("\n".join(commands)) + "</pre>"
+            commands.clear()
+
     for line in lesson["body"].splitlines():
-        line = line.strip().replace("**", "")
+        line = line.strip().replace("**", "").replace("`", "")
+        if line.startswith("$ "):
+            commands.append(line[2:])
+            continue
+        flush()
         if line.startswith("#"):
-            body += f"<h2>{html.escape(line.lstrip('# '))}</h2>"
+            heads.append(line.lstrip("# "))
+            body += f"<h2>{html.escape(heads[-1])}</h2>"
+        elif line.startswith("!!"):
+            body += f'<div class="warn">⚠️ {html.escape(line[2:].strip())}</div>'
+        elif line.startswith("!"):
+            body += f'<div class="tip">💡 {html.escape(line[1:].strip())}</div>'
+        elif line.startswith("- "):
+            body += f'<p class="item">{html.escape(line[2:])}</p>'
         elif line:
-            body += f'<p dir="auto">{html.escape(line)}</p>'
+            body += f"<p>{html.escape(line)}</p>"
+    flush()
+    steps = "".join(f"<div><span>{i}</span>{html.escape(h)}</div>" for i, h in enumerate(heads, 1))
+    image = f'<img src="data:image/jpeg;base64,{base64.b64encode(cover).decode()}">' if cover else ""
     code = f"<h2>فایل نمونه</h2><pre>{html.escape(lesson['code'])}</pre>" if lesson["code"] else ""
-    return ('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><style>'
-            "@page{size:A4;margin:18mm}body{font-family:Vazirmatn,'Noto Naskh Arabic','DejaVu Sans',sans-serif;"
-            "line-height:1.9;font-size:12pt}pre{direction:ltr;text-align:left;white-space:pre-wrap;"
-            "overflow-wrap:anywhere;background:#f3f4f6;padding:10px;font-size:9.5pt;line-height:1.5}"
-            f"</style><h1>{html.escape(lesson['title'])}</h1>{body}{code}"
-            "<p>تولیدشده با کمک هوش مصنوعی؛ پیش از اجرا روی سرور اصلی بررسی کنید. <bdi dir=\"ltr\">@HostinoX</bdi></p></html>")
+    return (f'<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><style>{CSS}</style>'
+            f'<div class="cover">{image}<div><div class="brand">آموزش روزانه‌ی HostinoX</div>'
+            f"<h1>{html.escape(lesson['title'])}</h1></div></div>"
+            f'<div class="intro"><p>{html.escape(lesson["intro"])}</p></div>'
+            + (f'<div class="map"><b>نقشه‌ی راه</b>{steps}</div>' if steps else "")
+            + body + code +
+            '<footer>متن و تصویر با کمک هوش مصنوعی تولید شده است؛ پیش از اجرا روی سرور اصلی بررسی کنید. '
+            '<bdi dir="ltr">@HostinoX</bdi></footer></html>')
 
 
-def make_pdf(lesson):
+def make_pdf(lesson, cover=b""):
     with tempfile.TemporaryDirectory() as d:
         src, out = os.path.join(d, "l.html"), os.path.join(d, "l.pdf")
         with open(src, "w", encoding="utf-8") as f:
-            f.write(lesson_html(lesson))
+            f.write(lesson_html(lesson, cover))
         subprocess.run([os.environ.get("CHROME", "google-chrome"), "--headless", "--no-sandbox", "--disable-gpu",
                         "--no-pdf-header-footer", "--print-to-pdf=" + out, "file://" + src],
                        check=True, timeout=120, capture_output=True)
@@ -296,12 +347,20 @@ def morning(state):
 
 def evening(state):
     lesson = ask_lesson(state.get("lessons", []))
-    pdf = make_pdf(lesson)
+    try:
+        cover = illustrate(lesson.get("image") or "servers and cloud technology")
+    except Exception as e:
+        print(f"تصویر جلد ساخته نشد: {e}")
+        cover = b""
+    pdf = make_pdf(lesson, cover)
     yield
-    telegram("sendMessage", {"text": f"🎓 <b>آموزش امروز: {esc(lesson['title'], 150)}</b>\n\n"
-                                     f"{esc(lesson['intro'], 1500)}\n\n📎 متن کامل در فایل‌های زیر\n@HostinoX",
-                             "parse_mode": "HTML"})
-    upload("sendDocument", "document", "lesson.pdf", pdf, {"caption": "📘 آموزش کامل"})
+    text = (f"🎓 <b>آموزش امروز: {esc(lesson['title'], 150)}</b>\n\n"
+            f"{esc(lesson['intro'], 700)}\n\n📎 متن کامل در فایل‌های زیر\n@HostinoX")
+    if cover:
+        upload("sendPhoto", "photo", "cover.jpg", cover, {"caption": text, "parse_mode": "HTML"})
+    else:
+        telegram("sendMessage", {"text": text, "parse_mode": "HTML"})
+    upload("sendDocument", "document", "lesson.pdf", pdf, {"caption": "📘 آموزش کامل و مصور (PDF)"})
     if lesson["code"]:
         upload("sendDocument", "document", "sample." + lesson["ext"], lesson["code"].encode(),
                {"caption": "🧪 فایل نمونه؛ پیش از اجرا بررسی کنید"})
