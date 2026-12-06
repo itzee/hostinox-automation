@@ -400,7 +400,7 @@ def main():
         name = os.environ.get("SLOT") or "morning"
     hour, minute = (11, 0) if name == "morning" else (19, 20)
     slot = f"{now.date().isoformat()} {name}"
-    if scheduled and state.get("last_slot") == slot:
+    if scheduled and state.get("last_slot") == slot:  # جلوگیری از انتشار دوباره‌ی همان نوبت
         return print("این نوبت قبلاً منتشر شده است")
     job = (morning if name == "morning" else evening)(state)
     next(job)
@@ -409,7 +409,7 @@ def main():
         time.sleep(max(0, (target - datetime.now(TEHRAN)).total_seconds()))
     for _ in job:
         pass
-    if scheduled:
+    if os.environ.get("SAVE_STATE", "1") == "1":  # هر انتشار واقعی در کانال اصلی ثبت می‌شود
         state["last_slot"] = slot
     save_state(state)
 
