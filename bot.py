@@ -28,7 +28,7 @@ def http(url, data=None, headers=None, limit=3_000_000):
     h = {**UA, **(headers or {})}
     if body:
         h["Content-Type"] = "application/json"
-    with urllib.request.urlopen(urllib.request.Request(url, body, h), timeout=90) as r:
+        return [f[n] for n in range(6) for f in per_feed if n < len(f)][:8]
         return r.read(limit).decode("utf-8", "replace")
 
 
