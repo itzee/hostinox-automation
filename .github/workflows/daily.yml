@@ -20,7 +20,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHANNEL_ID: "@agentinism"
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_URL: ${{ vars.LLM_URL }}
+                    LLM_URL: "https://api.cloudflare.com/client/v4/accounts/929a4731e4b200cb665a158292752092/ai/v1/chat/completions"
           LLM_MODEL: ${{ vars.LLM_MODEL }}
       - name: Save state
         if: always()
