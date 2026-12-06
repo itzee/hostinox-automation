@@ -1,8 +1,20 @@
 name: HostinoX daily
 on:
   schedule:
+    - cron: "47 6 * * *"
     - cron: "47 15 * * *"
   workflow_dispatch:
+    inputs:
+      slot:
+        description: "morning = news, evening = lesson"
+        type: choice
+        options: [morning, evening]
+        default: morning
+      target:
+        description: "test = @agentinism, main = @HostinoX"
+        type: choice
+        options: [test, main]
+        default: test
 permissions:
   contents: write
 concurrency: hostinox
@@ -15,10 +27,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Persian fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-core
       - run: python bot.py
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHANNEL_ID: "@agentinism"
+          CHANNEL_ID: ${{ (github.event_name == 'schedule' || inputs.target == 'main') && '@HostinoX' || '@agentinism' }}
+          SAVE_STATE: ${{ (github.event_name == 'schedule' || inputs.target == 'main') && '1' || '0' }}
+          SCHEDULE: ${{ github.event.schedule }}
+          SLOT: ${{ inputs.slot }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_URL: "https://api.cloudflare.com/client/v4/accounts/929a4731e4b200cb665a158292752092/ai/v1/chat/completions"
           LLM_MODEL: ${{ vars.LLM_MODEL }}
