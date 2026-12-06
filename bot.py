@@ -19,7 +19,7 @@ POLLS = [
     ("چند وقت یک‌بار از سرور خود پشتیبان می‌گیرید؟", ["روزانه", "هفتگی", "ماهانه", "تا حالا نگرفته‌ام"]),
     ("برای پروژه‌ی بعدی خود کدام را انتخاب می‌کنید؟", ["VPS", "هاست اشتراکی", "سرور اختصاصی", "ابری (Cloud)"]),
 ]
-IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+IMAGE_MODEL = os.environ.get("IMAGE_MODEL") or "@cf/black-forest-labs/flux-1-schnell"
 CODE_TYPES = {"py", "sh", "js", "yml", "json", "conf", "sql", "txt"}
 TEHRAN = timezone(timedelta(hours=3, minutes=30))
 UA = {"User-Agent": "Mozilla/5.0 (HostinoXBot)"}
@@ -210,9 +210,11 @@ def upload(method, field, filename, content, fields):
         raise RuntimeError(f"{method}: {e.read().decode(errors='replace')}") from None
 
 
-def illustrate(prompt):
+def illustrate(prompt, steps=4):
     url = env("LLM_URL").replace("/v1/chat/completions", "/run/" + IMAGE_MODEL)
-    res = http(url, {"prompt": f"{prompt[:500]}. Flat editorial illustration, no text, no logos"},
+    style = ("premium tech editorial illustration, 3D render, cinematic lighting, deep blue and cyan palette, "
+             "sharp details, clean composition, high quality, no text, no letters, no logos")
+    res = http(url, {"prompt": f"{prompt[:400]}. {style}", "steps": steps},
                {"Authorization": "Bearer " + env("LLM_API_KEY")}, limit=10_000_000)
     return base64.b64decode(json.loads(res)["result"]["image"])
 
@@ -363,7 +365,7 @@ def morning(state):
 def evening(state):
     lesson = ask_lesson(state.get("lessons", []))
     try:
-        cover = illustrate(lesson.get("image") or "servers and cloud technology")
+        cover = illustrate(lesson.get("image") or "servers and cloud technology", steps=8)
     except Exception as e:
         print(f"تصویر جلد ساخته نشد: {e}")
         cover = b""
