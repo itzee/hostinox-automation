@@ -398,14 +398,14 @@ def main():
         name = "morning" if os.environ.get("SCHEDULE", "").startswith("47 6 ") else "evening"
     else:
         name = os.environ.get("SLOT") or "morning"
-    hour = 11 if name == "morning" else 20
+    hour, minute = (11, 0) if name == "morning" else (19, 20)
     slot = f"{now.date().isoformat()} {name}"
     if scheduled and state.get("last_slot") == slot:
         return print("این نوبت قبلاً منتشر شده است")
     job = (morning if name == "morning" else evening)(state)
     next(job)
     if scheduled:  # تا ساعت دقیق انتشار به وقت تهران صبر کن
-        target = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         time.sleep(max(0, (target - datetime.now(TEHRAN)).total_seconds()))
     for _ in job:
         pass
