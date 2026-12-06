@@ -1,6 +1,6 @@
 name: HostinoX daily
 on:
-    schedule:
+  schedule:
     - cron: "47 6 * * *"
     - cron: "20 15 * * *"
   workflow_dispatch:
