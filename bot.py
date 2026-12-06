@@ -402,16 +402,21 @@ def main():
         name = os.environ.get("SLOT") or "morning"
     hour, minute = (11, 0) if name == "morning" else (19, 20)
     slot = f"{now.date().isoformat()} {name}"
-    if scheduled and state.get("last_slot") == slot:  # جلوگیری از انتشار دوباره‌ی همان نوبت
+    real = os.environ.get("SAVE_STATE", "1") == "1"  # انتشار واقعی در کانال اصلی (cron یا تریگر بیرونی یا دستی)
+    if real and state.get("last_slot") == slot:  # جلوگیری از انتشار دوباره‌ی همان نوبت
         return print("این نوبت قبلاً منتشر شده است")
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if real and (target - now).total_seconds() > 2700:  # اجرای واقعی خیلی زود: پست نکن (جلوگیری از تست اشتباهی)
+        return print(f"هنوز زود است؛ ساعت انتشار {hour:02d}:{minute:02d} تهران است. برای تست از target=test استفاده کنید")
     job = (morning if name == "morning" else evening)(state)
     next(job)
-    if scheduled:  # تا ساعت دقیق انتشار به وقت تهران صبر کن
-        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        time.sleep(max(0, (target - datetime.now(TEHRAN)).total_seconds()))
+    if real:  # اگر تا ساعت انتشار کمتر از ۴۵ دقیقه مانده، صبر کن
+        left = (target - datetime.now(TEHRAN)).total_seconds()
+        if 0 < left <= 2700:
+            time.sleep(left)
     for _ in job:
         pass
-    if os.environ.get("SAVE_STATE", "1") == "1":  # هر انتشار واقعی در کانال اصلی ثبت می‌شود
+    if real:
         state["last_slot"] = slot
     save_state(state)
 
