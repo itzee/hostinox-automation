@@ -9,6 +9,8 @@ FEEDS = [  # منابع خبر؛ قابل تغییر
     "https://techcrunch.com/feed/",
     "https://feeds.arstechnica.com/arstechnica/index",
     "https://blog.cloudflare.com/rss/",
+    "https://hnrss.org/frontpage?points=150",  # Hacker News؛ فقط پست‌های بالای ۱۵۰ امتیاز
+    "https://www.newscientist.com/feed/home/",  # علمی (New Scientist)
 ]
 NEWS_COUNT = 4
 TOOLS = [  # آخرین نسخه‌ی پایدار این ابزارها از GitHub خوانده می‌شود تا درس‌ها به‌روز بمانند
@@ -69,13 +71,15 @@ def parse_feed(xml):
     for node in ET.fromstring(xml.strip()).iter():
         if local(node.tag) not in ("item", "entry"):
             continue
-        it = {"title": "", "link": "", "date": None, "text": "", "image": "", "video": ""}
+        it = {"title": "", "link": "", "date": None, "text": "", "image": "", "video": "", "comments": ""}
         raw = ""
         for c in node:
             name, value = local(c.tag), (c.text or "").strip()
             url, kind = c.get("url", ""), c.get("type", "") or c.get("medium", "")
             if name == "title":
                 it["title"] = value
+            elif name == "comments" and value.startswith("https://"):
+                it["comments"] = value
             elif name == "link" and c.get("rel", "alternate") == "alternate":
                 it["link"] = c.get("href") or value
             elif name in ("pubDate", "published") or (name == "updated" and not it["date"]):
@@ -105,6 +109,23 @@ def og(page, prop):
     return ""
 
 
+def page_text(link):
+    """توضیح کوتاه صفحه‌ی خبر (برای فیدهایی مثل Hacker News که فقط تیتر دارند)."""
+    try:
+        req = urllib.request.Request(link, headers=UA)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            page = r.read(400_000).decode("utf-8", "replace")
+    except Exception as e:
+        print(f"صفحه‌ی خبر خوانده نشد: {link} ({e})")
+        return ""
+    for tag in re.findall(r"<meta[^>]+>", page):
+        if re.search(r'(property|name)=["\'](og:description|description)["\']', tag):
+            m = re.search(r'content=["\']([^"\']+)', tag)
+            if m:
+                return html.unescape(m.group(1)).strip()[:600]
+    return ""
+
+
 def collect(seen, hours=30):
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     per_feed = []
@@ -117,7 +138,13 @@ def collect(seen, hours=30):
         fresh = [i for i in items if i["link"] not in seen and i["date"] and i["date"] > since]
         per_feed.append(sorted(fresh, key=lambda i: i["date"], reverse=True)[:6])
     # از هر منبع به نوبت، تا یک سایت همه‌ی پست‌ها را نگیرد
-    return [f[n] for n in range(6) for f in per_feed if n < len(f)][:8]
+    picked = [f[n] for n in range(6) for f in per_feed if n < len(f)][:10]
+    for i in picked:
+        if len(i["text"]) < 150 and not i["text"].startswith("Article"):
+            i["text"] = page_text(i["link"]) or i["text"]
+        elif "Article URL" in i["text"]:  # توضیح فید Hacker News فقط لینک و امتیاز دارد
+            i["text"] = page_text(i["link"])
+    return picked
 
 
 def chat(system, user):
@@ -363,7 +390,9 @@ def send_news(item, n):
     source = urllib.parse.urlparse(item["link"]).netloc.removeprefix("www.").removeprefix("feeds.")
     caption = (f"🗞 <b>{esc(n['headline'], 120)}</b>\n\n{esc(n['summary'], 450)}\n\n"
                f"🖥 <b>برای میزبانی:</b> {esc(n.get('hosting') or n.get('why') or '', 220)}\n\n"
-               f"🔗 منبع: <a href=\"{html.escape(item['link'])}\">{html.escape(source)}</a>\n{FOOTER}")
+               f"🔗 منبع: <a href=\"{html.escape(item['link'])}\">{html.escape(source)}</a>"
+               + (f" | 💬 <a href=\"{html.escape(item['comments'])}\">بحث در Hacker News</a>" if "ycombinator" in item.get("comments", "") else "")
+               + f"\n{FOOTER}")
     if item["video"]:
         try:
             return telegram("sendVideo", {"video": item["video"], "caption": caption, "parse_mode": "HTML"})
