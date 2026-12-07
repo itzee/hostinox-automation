@@ -149,6 +149,21 @@ def ask_news(items):
     return json.loads(text[text.index("{"): text.rindex("}") + 1])
 
 
+def parse_lesson(text):
+    """بخش‌های درس را از روی خط‌های ===NAME=== جدا می‌کند؛ با **bold** و فاصله و حروف کوچک هم کار می‌کند."""
+    parts, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r"^[\s#*_`>\-]*=+\s*([A-Za-z]+)\s*=+[\s*_`]*$", line)
+        if m:
+            cur = m.group(1).lower()
+            if cur == "end":
+                break
+            parts[cur] = []
+        elif cur:
+            parts[cur].append(line)
+    return {k: "\n".join(v).strip() for k, v in parts.items()}
+
+
 def ask_lesson(done):
     system = (
         "You write a daily practical lesson in Persian for a hosting/VPS channel: servers, Linux, security, "
@@ -163,10 +178,17 @@ def ask_lesson(done):
         "line starting with '$ '. No code fences, no tables\n"
         "===EXT===\none of: py sh js yml json conf sql txt\n===CODE===\ncomplete commented sample file\n===END==="
     )
-    text = chat(system, "Previous topics: " + json.dumps(done[-60:], ensure_ascii=False))
-    parts = dict(re.findall(r"===(TITLE|INTRO|IMAGE|BODY|EXT|CODE)===[ \t]*\n(.*?)(?=\n===[A-Z]+===|\Z)", text, re.S))
-    lesson = {k.lower(): v.strip() for k, v in parts.items()}
-    if not all(lesson.get(k) for k in ("title", "intro", "body")):
+    note = "Previous topics: " + json.dumps(done[-60:], ensure_ascii=False)
+    lesson = {}
+    for attempt in range(3):
+        text = chat(system, note)
+        lesson = parse_lesson(text)
+        if all(lesson.get(k) for k in ("title", "intro", "body")):
+            break
+        print(f"تلاش {attempt + 1}: ساختار پاسخ ناقص بود؛ بخش‌های یافت‌شده: {sorted(lesson)}؛ ابتدای پاسخ: {text[:300]!r}")
+        note += ("\nYour previous reply did not follow the required layout. Reply again, starting directly with the line "
+                 "===TITLE=== and keeping every marker line (===TITLE===, ===INTRO===, ===IMAGE===, ===BODY===, ===EXT===, ===CODE===, ===END===) alone on its own line.")
+    else:
         sys.exit("پاسخ مدل برای آموزش ناقص بود")
     code = re.sub(r"^```[^\n]*\n|\n```$", "", lesson.get("code", ""))
     ext = lesson.get("ext", "").lower().strip(". ")
