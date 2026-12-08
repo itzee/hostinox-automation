@@ -167,6 +167,34 @@ def chat(system, user):
     sys.exit(f"مدل پاسخ نداد: {last}")
 
 
+def parse_json(text):
+    """JSON مدل را می‌خواند؛ اگر نقل‌قول‌های وسط متن یا کاما خراب بود، تا حد امکان ترمیم می‌کند."""
+    raw = text[text.index("{"): text.rindex("}") + 1]
+    try:
+        return json.loads(raw, strict=False)
+    except Exception:
+        pass
+    out, in_str, i = [], False, 0
+    while i < len(raw):
+        c = raw[i]
+        if c == "\\" and in_str and i + 1 < len(raw):
+            out.append(raw[i:i + 2]); i += 2; continue
+        if c == '"':
+            if not in_str:
+                in_str = True
+            else:
+                j = i + 1
+                while j < len(raw) and raw[j] in " \t\r\n":
+                    j += 1
+                if j >= len(raw) or raw[j] in ",:}]":
+                    in_str = False
+                else:
+                    out.append('\\"'); i += 1; continue
+        out.append(c); i += 1
+    fixed = re.sub(r",\s*([}\]])", r"\1", "".join(out))
+    return json.loads(fixed, strict=False)
+
+
 def ask_news(items):
     news = [{"id": n, "title": i["title"], "text": i["text"]} for n, i in enumerate(items)]
     system = (
@@ -180,8 +208,17 @@ def ask_news(items):
         '{"news":[{"id":0,"headline":"","summary":"","hosting":"","image_prompt":""}],'
         '"prompts":[{"title":"","fa":"","prompt":""}]}'
     )
-    text = chat(system, json.dumps(news, ensure_ascii=False))
-    return json.loads(text[text.index("{"): text.rindex("}") + 1])
+    for attempt in range(3):
+        text = chat(system, json.dumps(news, ensure_ascii=False))
+        try:
+            data = parse_json(text)
+            if data.get("news"):
+                return data
+            print("پاسخ مدل خبری نداشت")
+        except Exception as e:
+            print(f"JSON مدل خراب بود (تلاش {attempt + 1}): {e}; {text[:200]!r}")
+        system += " IMPORTANT: output valid JSON only. Never use the double-quote character inside text values; use « » instead."
+    sys.exit("پاسخ مدل برای خبرها قابل خواندن نبود")
 
 
 def lesson_context():
