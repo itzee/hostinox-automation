@@ -1,5 +1,5 @@
 """HostinoX daily publisher: RSS -> Persian summary (LLM) -> Telegram channel."""
-import base64, html, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request, uuid
+import base64, difflib, html, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request, uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
