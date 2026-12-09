@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: "morning = news, evening = lesson"
+        description: "morning = news, mini = short lesson, evening = full lesson"
         type: choice
-        options: [morning, evening]
+        options: [morning, mini, evening]
         default: morning
       target:
         description: "test = @agentinism, main = @HostinoX"
