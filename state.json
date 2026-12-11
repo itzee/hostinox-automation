@@ -23,10 +23,14 @@
   "https://www.theverge.com/tech/1053106/baseus-security-v2-pro-dash-cam-4k-parking-sentry-solar-powered",
   "https://techcrunch.com/2026/12/09/nothing-plans-to-be-more-than-a-challenger-in-ai-wearables-says-carl-pei/",
   "https://arstechnica.com/space/2026/12/nasas-mars-odyssey-orbiter-ends-record-setting-mission/",
-  "https://blog.cloudflare.com/new-security-audit-skill/"
+  "https://blog.cloudflare.com/new-security-audit-skill/",
+  "https://www.theverge.com/news/1054482/big-walk-developer-says-free-palestine-and-calls-for-xbox-boycott-at-the-game-awards",
+  "https://techcrunch.com/2026/12/10/ex-special-forces-founders-raise-24-5m-to-bring-military-tactics-to-disasters/",
+  "https://arstechnica.com/health/2026/12/nih-director-says-havana-syndrome-research-was-manipulated-unethical/",
+  "https://blog.cloudflare.com/scaling-artifacts-to-40-million-repos/"
  ],
  "last_date": "2026-12-06",
- "last_slot": "2026-12-10 evening",
+ "last_slot": "2026-12-11 morning",
  "lessons": [
   "\u0627\u0633\u062a\u0641\u0627\u062f\u0647 \u0627\u0632 \u062a\u0631\u0627\u0641\u06cc\u06a9 \u0628\u0631\u0627\u06cc \u0645\u062f\u06cc\u0631\u06cc\u062a \u062a\u0631\u0627\u0641\u06cc\u06a9 \u0634\u0628\u06a9\u0647",
   "\u0627\u0633\u062a\u0641\u0627\u062f\u0647 \u0627\u0632 Docker Sandboxes \u0628\u0627 Aider \u0648 Zed",
@@ -38,7 +42,8 @@
   "2026-12-09 evening",
   "2026-12-10 morning",
   "2026-12-10 mini",
-  "2026-12-10 evening"
+  "2026-12-10 evening",
+  "2026-12-11 morning"
  ],
  "mini_keys": [
   "certbot-dry-run"
